@@ -19,6 +19,7 @@ const KEYS = { text: 't', tv: 'v', mix: 'x' };
 
 let channels = [];
 let current = 0;     // index of the last real channel tuned
+let onScreen = null; // { number, name } of what's tuned, even a number with no channel
 let mode = 'text';
 let muted = false;
 let player = null;
@@ -51,6 +52,34 @@ const STRAP_NEXT_MS = 5 * 60_000;  // "next" strap this long before a programme 
 
 export const getMode = () => mode;
 export const getChannels = () => channels;
+export const getOnScreen = () => onScreen;
+
+// Tells the page when the mode or channel changes, so the address can follow.
+let changed = () => {};
+export const onChange = (fn) => { changed = fn; };
+
+// A link can open straight onto a channel, but browsers only allow a silent
+// video until the viewer first presses or taps something.
+let touched = false;
+const GESTURES = ['keydown', 'click', 'touchend'];
+
+function firstTouch(e) {
+  // Keys like Cmd and Tab don't count as a gesture to the browser, so sound
+  // brought up on them would stop the video.
+  if (e.type === 'keydown' && (e.metaKey || e.ctrlKey || e.altKey || /^(Meta|Control|Alt|Shift|Tab|Escape|CapsLock)$/.test(e.key))) return;
+  touched = true;
+  GESTURES.forEach((g) => document.removeEventListener(g, firstTouch, { capture: true }));
+  osd.hidden = true;
+  if (player && onStream) {
+    applyMute();
+    player.playVideo();
+  }
+}
+GESTURES.forEach((g) => document.addEventListener(g, firstTouch, { capture: true, passive: true }));
+
+function applyMute() {
+  if (muted || !touched) player?.mute(); else player?.unMute();
+}
 
 export async function loadChannels() {
   try {
@@ -79,6 +108,13 @@ function loadPlayer() {
 // Shows text top left; it fades after a few seconds unless `stay` is set.
 function showOsd(text, stay = false) {
   osd.textContent = text;
+  if (!touched) {
+    const hint = document.createElement('div');
+    hint.className = 'hint';
+    hint.textContent = 'TAP OR PRESS A KEY FOR SOUND';
+    osd.append(hint);
+    stay = true;
+  }
   osd.hidden = false;
   clearTimeout(osdTimer);
   if (!stay) osdTimer = setTimeout(() => { osd.hidden = true; }, 3000);
@@ -212,8 +248,8 @@ async function playScheduled(ch, seq) {
   picture('stream');
   await loadPlayer();
   if (seq !== tuning) return;
+  applyMute();
   player.loadVideoById({ videoId: now.videoId, startSeconds: Math.floor(now.into) });
-  if (!muted) player.unMute();
 }
 
 async function tune(i, { quiet = false } = {}) {
@@ -225,6 +261,8 @@ async function tune(i, { quiet = false } = {}) {
   started = true;
   current = (i + channels.length) % channels.length;
   const ch = channels[current];
+  onScreen = ch;
+  changed();
   if (!quiet) showOsd(`${ch.number} ${ch.name.toUpperCase()}`);
   if (ch.testcard) return picture('card');
   if (ch.idents) {
@@ -240,23 +278,39 @@ async function tune(i, { quiet = false } = {}) {
   picture('stream');
   await loadPlayer();
   if (seq !== tuning) return;
+  applyMute();
   player.loadVideoById(ch.videoId);
-  if (!muted) player.unMute();
 }
 
 function noSignalOn(number) {
   clearTimeout(slotTimer);
   ++tuning;
   started = true;
+  if (number !== '') {
+    onScreen = { number, name: 'No signal' };
+    changed();
+  }
   showOsd(String(number));
   picture('static');
 }
 
+function tuneNumber(number) {
+  const i = channels.findIndex((ch) => ch.number === number);
+  if (i >= 0) tune(i); else noSignalOn(number);
+}
+
+// Opens straight onto a channel, from a link.
+export async function openChannel(view, number) {
+  if (!channels.length) await loadChannels();
+  tuneNumber(number);
+  setMode(view);
+}
+
 export async function setMode(next) {
-  sound.unlock();
   const was = mode;
   mode = next;
   glass.dataset.mode = next;
+  changed();
   for (const [m, key] of Object.entries(KEYS)) {
     document.querySelector(`.modes [data-key="${key}"]`)?.classList.toggle('on', m === next);
   }
@@ -264,7 +318,7 @@ export async function setMode(next) {
   if (next !== 'tv') strap.classList.remove('on');
   if (next !== 'text' && !started) await tune(current);
   else if (next === 'tv' && was !== 'tv') {
-    showOsd(`${channels[current]?.number ?? ''} ${channels[current]?.name.toUpperCase() ?? ''}`);
+    showOsd(`${onScreen?.number ?? ''} ${onScreen?.name.toUpperCase() ?? ''}`);
     if (onStream) planStrap(4500);
   }
 }
@@ -286,20 +340,18 @@ export function powerOn() {
   if (started) tune(current);
 }
 
-export const channelUp = () => { sound.unlock(); tune(current + 1); };
-export const channelDown = () => { sound.unlock(); tune(current - 1); };
+export const channelUp = () => tune(current + 1);
+export const channelDown = () => tune(current - 1);
 
 // Like a real set: up to two digits. The first waits a second for a second
 // one ("3-"), then tunes; "01" is channel 1. Numbers with no channel get snow.
 export function channelDigit(d) {
-  sound.unlock();
   clearTimeout(entryTimer);
   entry += d;
   const finish = () => {
     const number = Number(entry);
     entry = '';
-    const i = channels.findIndex((ch) => ch.number === number);
-    if (i >= 0) tune(i); else noSignalOn(number);
+    tuneNumber(number);
   };
   if (entry.length === 2) return finish();
   showOsd(`${entry}-`, true);
@@ -323,7 +375,6 @@ function showVolume() {
 
 // Turning up the volume while muted unmutes, as on a real TV.
 export function changeVolume(step) {
-  sound.unlock();
   volume = Math.max(0, Math.min(100, volume + step));
   if (muted && step > 0) toggleMute();
   player?.setVolume(volume);
@@ -333,9 +384,8 @@ export function changeVolume(step) {
 }
 
 export function toggleMute() {
-  sound.unlock();
   muted = !muted;
-  if (muted) player?.mute(); else player?.unMute();
+  applyMute();
   sound.setMuted(muted);
   document.querySelector('.modes [data-key="u"]')?.classList.toggle('on', muted);
   showOsd(muted ? 'MUTE' : 'SOUND');

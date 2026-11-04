@@ -252,7 +252,7 @@ const server = http.createServer(async (req, res) => {
     const page = pages.get(Number(m[1]));
     return page ? json(res, 200, page) : json(res, 404, { error: 'not found' });
   }
-  // Static files; every other path serves the app so /123 deep-links work.
+  // Static files; every other path serves the app so /123 and /tv/12 links work.
   const rel = path.normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
   let file = path.join(ROOT, 'public', rel);
   if (!file.startsWith(path.join(ROOT, 'public'))) return json(res, 403, { error: 'forbidden' });

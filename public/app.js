@@ -227,6 +227,18 @@ function notFound(num) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The address and tab title say what's on screen, so any view can be linked:
+// /300 is a page, /tv/12 a channel, /mix/12/300 a page over a channel.
+function syncUrl() {
+  const mode = tv.getMode();
+  const ch = tv.getOnScreen();
+  if (mode !== 'text' && !ch) return;  // set once the first channel tunes
+  const url = { text: `/${state.target}`, tv: `/tv/${ch?.number}`, mix: `/mix/${ch?.number}/${state.target}` }[mode];
+  history.replaceState(null, '', url);
+  document.title = `${mode === 'tv' ? `${ch.number} ${ch.name}` : `P${state.target}`} · Teletextual`;
+}
+tv.onChange(syncUrl);
+
 async function goto(num, { instant = false } = {}) {
   num = Number(num);
   const seq = ++state.seq;
@@ -234,7 +246,7 @@ async function goto(num, { instant = false } = {}) {
   state.entry = '';
   state.searching = true;
   state.rolling = state.current?.num ?? 100;
-  history.replaceState(null, '', `/${num}`);
+  syncUrl();
   clearInterval(state.rollTimer);
   state.rollTimer = setInterval(() => {
     state.rolling = state.rolling >= 899 ? 100 : state.rolling + 1;
@@ -312,7 +324,6 @@ const glass = document.querySelector('.glass');
 let poweredOn = true;
 
 function togglePower() {
-  sound.unlock();
   poweredOn = !poweredOn;
   if (poweredOn) {
     glass.classList.remove('off');
@@ -472,5 +483,7 @@ setInterval(loadIndex, 60_000);
 setInterval(tv.loadChannels, 5 * 60_000);
 tv.loadChannels();
 await loadIndex();
-const start = location.pathname.match(/^\/(\d{3})$/)?.[1] ?? 100;
-goto(start, { instant: true });
+const [, view, channel, mixPage, page] = location.pathname.match(/^\/(?:(tv|mix)(?:\/(\d{1,2}))?(?:\/(\d{3}))?|(\d{3}))\/?$/) ?? [];
+goto(mixPage ?? page ?? 100, { instant: true });
+if (view && channel) tv.openChannel(view, Number(channel));
+else if (view) tv.setMode(view);

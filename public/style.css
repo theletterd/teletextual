@@ -154,6 +154,9 @@ main {
   pointer-events: none;
 }
 .osd[hidden] { display: none; }
+/* Stays up until the first press, so it needs to read over a Mix page too. */
+.osd:has(.hint) { padding: calc(var(--ch) * 0.2) calc(var(--cw) * 0.5); background: rgba(0, 0, 0, 0.8); }
+.osd .hint { font-size: 0.55em; }
 .osd .bar { display: inline-flex; gap: calc(var(--cw) * 0.25); vertical-align: middle; margin-left: calc(var(--cw) * 0.5); }
 .osd .bar i { width: calc(var(--cw) * 0.7); height: calc(var(--ch) * 1.1); background: var(--green); box-shadow: 2px 2px 0 #000; }
 .osd .bar i.off { background: rgba(0, 255, 0, 0.2); }

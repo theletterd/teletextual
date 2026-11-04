@@ -1,6 +1,7 @@
 // TV sound effects through one AudioContext: the test card's 1 kHz tone and
 // the hiss of an empty channel. Browsers only let audio start from a key
-// press or click, so callers run unlock() from those handlers.
+// press or tap, so nothing sounds until the first one; a tone already wanted
+// by then (a link straight to the test card) starts at that moment.
 
 const LEVEL = { tone: 0.05, hiss: 0.03 };
 
@@ -27,9 +28,15 @@ export function setVolume(level) {
   if (master) master.gain.value = level;
 }
 
-export function unlock() {
+function unlock() {
   ctx ??= new AudioContext();
   if (ctx.state === 'suspended') ctx.resume();
+  if (playing && !source) start();
+}
+
+// Capturing, so audio is ready before any handler for the same press runs.
+for (const gesture of ['keydown', 'click', 'touchend']) {
+  document.addEventListener(gesture, unlock, { capture: true, passive: true });
 }
 
 function make(kind) {
@@ -54,14 +61,16 @@ export function play(kind) {
   source?.stop();
   source = null;
   playing = kind;
-  if (!kind) return;
-  unlock();
+  if (kind && ctx) start();
+}
+
+function start() {
   if (!gain) {
     gain = ctx.createGain();
     gain.connect(out());
   }
-  gain.gain.value = muted ? 0 : LEVEL[kind];
-  source = make(kind);
+  gain.gain.value = muted ? 0 : LEVEL[playing];
+  source = make(playing);
   source.connect(gain);
   source.start();
 }

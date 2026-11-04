@@ -24,7 +24,10 @@ No dependencies; needs Node 20+.
   number keys change channel (up to two digits), arrows go up and down, and
   Sub or `C` toggles subtitles. Page 888 also turns subtitles on, as on Ceefax.
 - Click any headline or page number. "Full story at source" opens the article.
-- Pages deep-link: `/300` opens Sport.
+- The address follows what's on screen, so everything can be linked: `/300` is
+  Sport, `/tv/12` is channel 12, and `/mix/12/300` is Sport over channel 12.
+  A link starts silently, since browsers only allow sound after a key press or
+  tap; the first one brings it up.
 
 ## On phones
 
